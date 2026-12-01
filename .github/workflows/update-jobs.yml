@@ -1,0 +1,34 @@
+name: Update Eugo JobFinder Listings
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  update-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch and clean latest public jobs
+        env:
+          PUBLIC_JOBS_API_KEY: ${{ secrets.PUBLIC_JOBS_API_KEY }}
+          PUBLIC_JOBS_API_ENDPOINT: ${{ secrets.PUBLIC_JOBS_API_ENDPOINT }}
+        run: node scripts/fetch-jobs.mjs
+
+      - name: Commit updated JSON feed if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/jobs.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(jobs): update verified Indian IT job listings"
+            git push
+          fi

@@ -1,0 +1,6 @@
+{
+  "name": "LinkFlow",
+  "description": "Shape scattered signals into meaningful outcomes via AI-driven workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

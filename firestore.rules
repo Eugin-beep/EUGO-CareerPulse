@@ -1,0 +1,348 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helper Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'euginthor@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStringList(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (
+        arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 80)
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidOpportunity(data) {
+      return data.keys().hasAll([
+        'title', 'company', 'location', 'state', 'workMode', 'jobType',
+        'category', 'fresherEligible', 'degreeRequired', 'minPercentage',
+        'skillsRequired', 'salaryOrStipend', 'deadline', 'postedDate',
+        'description', 'applyUrl', 'sourceName', 'verified', 'isDemo',
+        'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'company', 'location', 'state', 'workMode', 'jobType',
+        'category', 'department', 'fresherEligible', 'experienceRequired',
+        'degreeRequired', 'minPercentage', 'skillsRequired', 'salaryOrStipend',
+        'deadline', 'postedDate', 'description', 'applyUrl', 'sourceName',
+        'verified', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+      && data.company is string && data.company.size() >= 1 && data.company.size() <= 120
+      && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+      && data.state is string && data.state.size() >= 1 && data.state.size() <= 80
+      && data.workMode in ['On-site', 'Hybrid', 'Remote']
+      && data.jobType in ['Full-Time', 'Permanent', 'Internship', 'Part-Time', 'Apprenticeship', 'Government']
+      && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+      && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+      && data.fresherEligible is bool
+      && (!('experienceRequired' in data) || (data.experienceRequired is string && data.experienceRequired.size() <= 120))
+      && data.degreeRequired is string && data.degreeRequired.size() <= 120
+      && (data.minPercentage is int || data.minPercentage is float)
+      && data.minPercentage >= 0 && data.minPercentage <= 100
+      && isStringList(data.skillsRequired, 15)
+      && data.salaryOrStipend is string && data.salaryOrStipend.size() <= 80
+      && data.deadline is string && data.deadline.size() <= 20 && (data.deadline == '' || data.deadline.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+      && data.postedDate is string && data.postedDate.size() <= 20 && data.postedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.description is string && data.description.size() >= 10 && data.description.size() <= 2500
+      && data.applyUrl is string && data.applyUrl.size() <= 500 && (data.applyUrl == '' || data.applyUrl.size() >= 8)
+      && data.sourceName is string && data.sourceName.size() >= 2 && data.sourceName.size() <= 100
+      && data.verified is bool
+      && data.isDemo is bool
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'name', 'email', 'role', 'degree', 'ugQualification',
+        'mcaGradYear', 'academicPercentage', 'skills', 'preferredLocations',
+        'preferredRoles', 'internshipAvailable', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'name', 'email', 'role', 'degree', 'ugQualification',
+        'mcaGradYear', 'academicPercentage', 'skills', 'preferredLocations',
+        'preferredRoles', 'internshipAvailable', 'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.role in ['student', 'admin']
+      && data.degree is string && data.degree.size() <= 120
+      && data.ugQualification is string && data.ugQualification.size() <= 120
+      && (data.mcaGradYear is int || data.mcaGradYear is float)
+      && data.mcaGradYear >= 2000 && data.mcaGradYear <= 2035
+      && (data.academicPercentage is int || data.academicPercentage is float)
+      && data.academicPercentage >= 0 && data.academicPercentage <= 100
+      && isStringList(data.skills, 30)
+      && isStringList(data.preferredLocations, 15)
+      && isStringList(data.preferredRoles, 15)
+      && data.internshipAvailable is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+        'userId', 'opportunityId', 'jobTitle', 'company', 'location',
+        'deadline', 'applyUrl', 'stage', 'notes', 'appliedDate',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'opportunityId', 'jobTitle', 'company', 'location',
+        'deadline', 'applyUrl', 'stage', 'notes', 'appliedDate',
+        'createdAt', 'updatedAt'
+      ])
+      && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+      && isValidId(data.opportunityId)
+      && data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 180
+      && data.company is string && data.company.size() >= 1 && data.company.size() <= 120
+      && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+      && data.deadline is string && data.deadline.size() <= 20
+      && data.applyUrl is string && data.applyUrl.size() <= 500
+      && data.stage in ['Saved', 'Applied', 'Assessment', 'Interview', 'Selected', 'Rejected']
+      && data.notes is string && data.notes.size() <= 1000
+      && data.appliedDate is string && data.appliedDate.size() <= 20
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'userId', 'type', 'title', 'message', 'relatedOpportunityId',
+        'isRead', 'dedupKey', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'type', 'title', 'message', 'relatedOpportunityId',
+        'isRead', 'dedupKey', 'createdAt'
+      ])
+      && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+      && data.type in ['match', 'deadline', 'status', 'internship']
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+      && data.relatedOpportunityId is string && data.relatedOpportunityId.size() <= 128
+      && data.isRead is bool
+      && data.dedupKey is string && data.dedupKey.size() >= 1 && data.dedupKey.size() <= 160
+      && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Startup Connection Check Document
+    // ---------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------------------------------------------------------
+    // Opportunities (Public Read, Admin Write)
+    // ---------------------------------------------------------
+    match /opportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId);
+      allow list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'company', 'location', 'state', 'workMode', 'jobType',
+          'category', 'department', 'fresherEligible', 'experienceRequired',
+          'degreeRequired', 'minPercentage', 'skillsRequired', 'salaryOrStipend',
+          'deadline', 'postedDate', 'description', 'applyUrl', 'sourceName',
+          'verified', 'isDemo', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(opportunityId);
+    }
+
+    // ---------------------------------------------------------
+    // User Profiles (PII Isolated to Owner or Admin)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'student'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'degree', 'ugQualification', 'mcaGradYear',
+              'academicPercentage', 'skills', 'preferredLocations',
+              'preferredRoles', 'internshipAvailable', 'role', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'degree', 'ugQualification', 'mcaGradYear',
+              'academicPercentage', 'skills', 'preferredLocations',
+              'preferredRoles', 'internshipAvailable', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Application Tracker (Strictly Owner-Scoped)
+    // ---------------------------------------------------------
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId)
+        && isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(applicationId)
+        && isValidApplication(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(applicationId)
+        && isValidApplication(incoming())
+        && incoming().userId == existing().userId
+        && incoming().opportunityId == existing().opportunityId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'stage', 'notes', 'appliedDate', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(applicationId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Notification Center (Strictly Owner-Scoped)
+    // ---------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isSignedIn()
+        && existing().userId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isSignedIn()
+        && isValidId(notificationId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Admin Registry
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == userId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}
